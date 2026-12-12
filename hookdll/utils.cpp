@@ -1,26 +1,74 @@
 #include <unordered_map>
+#include <unordered_set>
 #include <string>
 #include "hook.h"
 
-// c++ just for maps, since I need them for my IAT integrity check mechanism
+// c++ just for maps and sets, used for setting up hooks
 
-static std::unordered_map<std::string, HookEntry*> hookMap;
+//? std::string used instead of LPCSTR, so that the comparison happens
+//? on the string content, instead of comparing pointer addresses
+
+static std::unordered_map<std::string, unordered_map<std::string, HookEntry*> hookMap;
+static std::unordered_set<std::string> iatHookedModules;
 
 extern "C" {
     void InitializeHookMap(void) {
+        //TODO: update for nested structure
         hookMap.clear();
         for (size_t i = 0; i < HookListSize; i++) {
-            //TODO: should you do dll!func instead of just func?
             hookMap[HookList[i].funcName] = &HookList[i];
         }
     }
 
-    HookEntry* FindHookEntry(LPCSTR funcName) {
-        auto entry = hookMap.find(funcName);
-        // check if map lookup found an entry
-        if (entry != hookMap.end()) {
-            return entry->second; // entry->first is the key and entry->second is value
+    // Caller must free the result
+    HookEntry** GetHooksInModule(LPCSTR modName) {
+        std::string modKey = modName;
+        auto modEntryIt = hookMap.find(modKey);
+        if (modEntryIt == hookMap.end()) return NULL;
+
+        size_t count = modEntryIt->second.size();
+        if (count == 0) return NULL;
+
+        size_t i = 0;
+        HookEntry** result = malloc(count * sizeof(HookEntry*));
+        for (const auto& [key, val] : modEntryIt->second) {
+            result[i++] = val;
+        }
+
+        return result;
+    }
+
+    HookEntry* FindHookEntry(LPCSTR modName, LPCSTR funcName) {
+        std::string modKey = modName;
+        std::string funcKey = funcName;
+        auto modEntryIt = hookMap.find(modKey);
+        if (modEntryIt == hookMap.end()) return NULL;
+
+        auto funcEntryIt = modEntryIt->second.find(funcKey);
+        if (funcEntryIt != modEntryIt->second.end()) {
+            return funcEntryIt->second;
         }
         return NULL;
+    }
+
+    BOOL IsModuleTracked(LPCSTR modName) {
+        std::string key = modName;
+        auto modEntryIt = hookMap.find(key);
+        if (modEntryIt == hookMap.end()) return FALSE;
+        return TRUE;
+    }
+
+    BOOL ModHasIatHooksSet(LPCSTR modName) {
+        std::string key = modName;
+        auto it = iatHookedModules.find(key);
+        if (it != iatHookedModules.end()) {
+            return TRUE;
+        }
+        return FALSE;
+    }
+
+    void MarkModuleIatAsHooked(LPCSTR modName) {
+        std::string key = modName;
+        iatHookedModules.insert(key);
     }
 }
