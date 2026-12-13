@@ -13,10 +13,11 @@ static std::unordered_set<std::string> iatHookedModules;
 
 extern "C" {
     void InitializeHookMap(void) {
-        //TODO: update for nested structure
         hookMap.clear();
         for (size_t i = 0; i < HookListSize; i++) {
-            hookMap[HookList[i].funcName] = &HookList[i];
+            std::string modKey = HookList[i].moduleName;
+            std::string funcKey = HookList[i].funcName;
+            hookMap[modKey][funcKey] = &HookList[i];
         }
     }
 
