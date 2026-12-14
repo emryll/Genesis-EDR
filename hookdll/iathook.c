@@ -74,10 +74,78 @@ int InitializeIatHooksByHookList() {
     return failed;
 }
 
-//TODO: uninstall iat hooks
+int InitializeIatHooks() {
+    PPEB pPeb = getPEB();
+    PEB_LDR_DATA* Ldr = pPeb->Ldr;
+ 
+    PLIST_ENTRY firstFlink = Ldr->InMemoryOrderModuleList.Flink;
+    PLIST_ENTRY currentFlink = firstFlink;
+
+    LDR_DATA_TABLE_ENTRY* firstEntry = (LDR_DATA_TABLE_ENTRY*)((ULONG_PTR)firstFlink - 0x10);
+    LDR_DATA_TABLE_ENTRY* currentEntry = firstEntry;
+
+    UNICODE_STRING* modNameUc = (UNICODE_STRING*)((ULONG_PTR)firstEntry + 0x58); // BaseDllName
+
+    do {
+        LPVOID moduleBase = *(LPVOID*)((ULONG_PTR)currentEntry + 0x30); // DllBase
+        InitializeIatHooksInModule(moduleBase);
+
+        currentFlink = currentFlink->Flink;
+        currentEntry = (LDR_DATA_TABLE_ENTRY*)((ULONG_PTR)currentFlink - 0x10);
+    } while (currentFlink != firstFlink);
+
+    return 0;
+}
+
+int InitializeIatHooksInModule(LPVOID moduleBase) {
+    PIMAGE_IMPORT_DESCRIPTOR importDescriptor = GetImportDescriptor(moduleBase);
+    if (importDescriptor == NULL) return -1;
+
+	LPCSTR libraryName = NULL;
+	PIMAGE_IMPORT_BY_NAME functionName = NULL;
+    
+    while (importDescriptor->Name != 0) {
+		moduleName = (LPCSTR)((DWORD_PTR)importDescriptor->Name + (DWORD_PTR)moduleBase);
+        
+        PIMAGE_THUNK_DATA originalFirstThunk = NULL, firstThunk = NULL;
+        originalFirstThunk = (PIMAGE_THUNK_DATA)((DWORD_PTR)moduleBase + importDescriptor->OriginalFirstThunk);
+        firstThunk = (PIMAGE_THUNK_DATA)((DWORD_PTR)moduleBase + importDescriptor->FirstThunk);
+        
+        while (originalFirstThunk->u1.AddressOfData != 0) {
+            //? do you need to check if originalFirstThunk or firstThunk is NULL?
+            functionName = (PIMAGE_IMPORT_BY_NAME)((DWORD_PTR)moduleBase + originalFirstThunk->u1.AddressOfData);
+
+            // skip null function entry
+            if (firstThunk->u1.Function == 0) {
+                originalFirstThunk++;
+                firstThunk++;
+                continue;
+            }
+           
+            // unhook if its hooked
+            HookEntry* hook = FindHookEntry(moduleName, functionName);
+            if (hook != NULL) {
+                DWORD oldProtect;
+                VirtualProtect((LPVOID)(&firstThunk->u1.Function), 8, PAGE_READWRITE, &oldProtect);
+                firstThunk->u1.Function = (DWORD_PTR)hook.originalFunc;
+                VirtualProtect((LPVOID)(&firstThunk->u1.Function), 8, oldProtect, &oldProtect);
+            }
+
+            originalFirstThunk++;
+            firstThunk++;
+        }
+        importDescriptor++;
+    }
+    return 0;
+}
 
 int UninstallIatHooks() {
-    PIMAGE_IMPORT_DESCRIPTOR importDescriptor = GetImportDescriptor();
+    //TODO iterate modules in PEB
+    // call UninstallIatHooksInModule(moduleBase) for each
+}
+
+int UninstallIatHooksInModule(LPVOID moduleBase) {
+    PIMAGE_IMPORT_DESCRIPTOR importDescriptor = GetImportDescriptor(moduleBase);
     if (importDescriptor == NULL) return -1;
 
 	LPCSTR libraryName = NULL;
