@@ -275,7 +275,8 @@ IAT_MISMATCH* CheckIatIntegrity(LPVOID moduleBase, size_t* mismatchCount) {
                     mismatches[count].funcName[sizeof(mismatches[count].funcName)-1] = '\0';
                     count++;
                 }
-            } else if ((LPVOID)firstThunk->u1.Function != hook->handler) {
+            } else if ((LPVOID)firstThunk->u1.Function != hook->handler ||
+            |       (LPVOID)firstThunk->u1.Function != hook->trampoline) {
                 //? This IAT entry is one of our hooks, and it is a mismatch
                 
                 // make sure mismatches array is large enough
