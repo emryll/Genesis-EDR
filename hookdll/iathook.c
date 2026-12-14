@@ -140,8 +140,26 @@ int InitializeIatHooksInModule(LPVOID moduleBase) {
 }
 
 int UninstallIatHooks() {
-    //TODO iterate modules in PEB
-    // call UninstallIatHooksInModule(moduleBase) for each
+    PPEB pPeb = getPEB();
+    PEB_LDR_DATA* Ldr = pPeb->Ldr;
+ 
+    PLIST_ENTRY firstFlink = Ldr->InMemoryOrderModuleList.Flink;
+    PLIST_ENTRY currentFlink = firstFlink;
+
+    LDR_DATA_TABLE_ENTRY* firstEntry = (LDR_DATA_TABLE_ENTRY*)((ULONG_PTR)firstFlink - 0x10);
+    LDR_DATA_TABLE_ENTRY* currentEntry = firstEntry;
+
+    UNICODE_STRING* modNameUc = (UNICODE_STRING*)((ULONG_PTR)firstEntry + 0x58); // BaseDllName
+
+    do {
+        LPVOID moduleBase = *(LPVOID*)((ULONG_PTR)currentEntry + 0x30); // DllBase
+        UninstallIatHooksInModule(moduleBase);
+
+        currentFlink = currentFlink->Flink;
+        currentEntry = (LDR_DATA_TABLE_ENTRY*)((ULONG_PTR)currentFlink - 0x10);
+    } while (currentFlink != firstFlink);
+
+    return 0;
 }
 
 int UninstallIatHooksInModule(LPVOID moduleBase) {
@@ -153,7 +171,7 @@ int UninstallIatHooksInModule(LPVOID moduleBase) {
     
     while (importDescriptor->Name != 0) {
 		moduleName = (LPCSTR)((DWORD_PTR)importDescriptor->Name + (DWORD_PTR)moduleBase);
-        if (!ModHasIatHooksSet(moduleName)) {
+        if (!IsModuleTracked(moduleName)) {
             importDescriptor++;
             continue;
         }
