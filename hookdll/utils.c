@@ -6,6 +6,65 @@
 //?   This file contains miscellaneous utility functions.     |
 //?===========================================================+
 
+char* LOG_FILE_PATH = NULL;
+FILE* LOG_FILE_HANDLE = NULL;
+
+void InitializeLog() {
+    char buf[1024];
+    DWORD len = GetEnvironmentVariable("APPDATA", buf, 1024);
+    if (len == 0) {
+        fprintf(stderr, "[WARNING] Failed to get env var for appdata! (error code %d)\n",
+                GetLastError());
+        return;
+    }
+
+    size_t bufSize = len + strlen(LOG_FILE_REL_PATH) + 1;
+    if (buf[len-1] != "\\") bufSize++; 
+    LOG_FILE_PATH = malloc(bufSize);
+
+    memcpy(LOG_FILE_PATH, buf, len);
+    size_t relPathOffset = len;
+    if (buf[len-1] != "\\") {
+        LOG_FILE_PATH[len] = "\\";
+        relPathoffset++;
+    }
+    memcpy(LOG_FILE_PATH + relPathOffset,
+           LOG_FILE_REL_PATH, strlen(LOG_FILE_REL_PATH));
+
+    LOG_FILE = fopen(LOG_FILE_PATH, "w");
+    if (LOG_FILE == NULL) {
+        fprintf(stderr, "[WARNING] Failed to open log file! (error code %d)\n", GetLastError());
+        free(LOG_FILE_PATH);
+        return;
+    }
+}
+
+void LogError(char* tag, char* msg, ...) {
+    //TODO get image name
+    DWORD pid = GetCurrentProcessId();
+
+    va_list args;
+    va_start(args, msg);
+
+    va_list args_copy;
+    va_copy(args_copy, args);
+
+    if (LOG_FILE != NULL) {
+        //TODO print image name after pid
+        fprintf(LOG_FILE, "[PID %d]\n\t", pid);
+        if (tag != NULL) fprintf(LOG_FILE, "%s ", tag);
+        vfprintf(LOG_FILE, msg, args);
+    }
+    if (DEBUG_BUILD) {
+        fprintf(stderr, "[PID %d]\n\t", pid);
+        if (tag != NULL) fprintf(stderr, "%s ", tag);
+        vfprintf(stderr, msg, args);
+    }
+
+    va_end(args);
+    va_end(args_copy);
+}
+
 
 // data size is packet size - telemetry header
 TELEMETRY_HEADER GetTelemetryHeader(DWORD type, size_t dataSize) {

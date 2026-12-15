@@ -23,12 +23,11 @@ int CounterLoop() {
         }
 
         if (now - lastIntegrityCheck >= INTEGRITY_CHECK_INTERVAL) {
-            //fprintf(stderr, "inside integrity check\n");
             for (size_t i = 0; i < NumTrackedModules; i++) {
                 BOOL match = CheckTextSectionIntegrity(TrackedModules[i].textHash, (HMODULE)TrackedModules[i].base);
                 //fprintf(stderr, "after CheckTextSectionIntegrity\n");
 
-                if (!match) continue;
+                if (match) continue;
                 //* create and send telemetry packet
                 size_t paramSize;
                 BYTE* moduleParam = BuildParameter(&paramSize, PARAMETER_ANSISTRING, "Module", TrackedModules[i].name);
@@ -43,8 +42,8 @@ int CounterLoop() {
                 free(moduleParam);
 
                 EnqueuePacket(g_StandardQueue, packet, packetSize);
-            }            
-            //TODO: hash check all functions in specified module
+
+            }
         }
 
         if (now - lastFuncCheck >= FUNC_CHECK_INTERVAL) {
@@ -83,10 +82,12 @@ int CounterLoop() {
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD fdwReason, LPVOID lpReserved) {
     switch(fdwReason) {
     case DLL_PROCESS_ATTACH:
+        InitializeLog();
+
         //* Setup comms with agent
         HANDLE hCmdWaiter = InitializeComms();
         if (hTelemetry == NULL || hHeartbeat == NULL) {
-            fprintf(stderr, "InitializeComms failed\n");
+            LogError("[FATAL]", "Failed to initialize comms\n");
             return FALSE;
         }
         
