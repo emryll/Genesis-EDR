@@ -14,6 +14,7 @@ int InitializeEatHooks() {
             //TODO: LogError
             continue;
         }
+        TrackedModules[j].trampolines = trampolines;
 
         //? EAT entries hold an RVA, thats why hook stubs
         //? are needed in the module so you can point to them
@@ -69,6 +70,62 @@ int InitializeEatHooks() {
 
             printf("[*] EAT Hook set!\n");
         }
+    }
+}
+
+int UninstallEatHooks() {
+    for (size_t j = 0; j < NumTrackedModules; j++) {
+        LPVOID moduleBase = TrackedModules[j].base;
+
+        //* Parse PE headers to find EAT of given module
+        PIMAGE_DOS_HEADER dosHeaders = (PIMAGE_DOS_HEADER)moduleBase;
+        PIMAGE_NT_HEADERS ntHeaders = (PIMAGE_NT_HEADERS)((ULONG_PTR)moduleBase + dosHeaders->e_lfanew);
+        if (ntHeaders->Signature != PE_SIGNATURE) {
+            printf("[!] Incorrect PE signature!\n");
+            continue;
+        }
+
+        PIMAGE_EXPORT_DIRECTORY exportsDirectory = (PIMAGE_EXPORT_DIRECTORY)(
+            (ULONG_PTR)moduleBase + ntHeaders->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress);
+        if (!exportsDirectory) {
+            printf("[!] No export directory found.\n");
+            continue;
+        }
+
+        DWORD NumberOfNames = exportsDirectory->NumberOfNames;
+        PDWORD AddressOfFunctions = (PDWORD)((ULONG_PTR)moduleBase+(ULONG_PTR)exportsDirectory->AddressOfFunctions);
+        PDWORD AddressOfNames = (PDWORD)((ULONG_PTR)moduleBase+(ULONG_PTR)exportsDirectory->AddressOfNames);
+        PDWORD AddressOfNameOrdinals = (PDWORD)((ULONG_PTR)moduleBase+(ULONG_PTR)exportsDirectory->AddressOfNameOrdinals);
+
+
+        //? Loop through AddressOfNames until you find funcName (at AddressOfNames[i])
+        //? The address of the function can be found at AddressOfFunctions[ordinal], with ordinal at AddressOfNameOrdinals[i]
+        for (DWORD i = 0; i < NumberOfNames; i++) {
+            char* fName = (char*)((unsigned char*)moduleBase + AddressOfNames[i]);
+
+            HookEntry* hook = FindHookEntry(TrackedModules[j].name, fName);
+            if (hook == NULL) continue;
+
+            //? AddressOf_[n] does not work, have to do it this way
+            WORD ordinal = *((WORD*)((ULONG_PTR)AddressOfNameOrdinals + i*sizeof(WORD)));
+		    DWORD* pfRVA = ((DWORD*)((ULONG_PTR)AddressOfFunctions + ordinal*sizeof(DWORD)));
+
+            DWORD oldProtect;
+            if (!VirtualProtect(pfRVA, sizeof(DWORD), PAGE_READWRITE, &oldProtect)) {
+                //TODO: LogError
+                continue;
+            }
+            // restore original function RVA
+            *pfRVA = (DWORD)((ULONG_PTR)moduleBase - (ULONG_PTR)hook->originalFunc);
+            hook->trampoline = NULL;
+            
+            if (!VirtualProtect(pfRVA, sizeof(DWORD), oldProtect, &oldProtect)) {
+                printf("[!] failed to restore protection (error code: 0x%X)\n", GetLastError());
+            }
+
+        }
+        VirtualFree(TrackedModules[j].trampolines, 0, MEM_RELEASE);
+        TrackedModules[j].trampolines = NULL;
     }
 }
 
