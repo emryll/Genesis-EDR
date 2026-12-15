@@ -33,17 +33,22 @@ VOID WINAPI EventCallback(PEVENT_RECORD event) {
         return;
     }
 
-    size_t packetSize;
-    BYTE* packet = CreateEtwEventPacket(event, &packetSize);
-    if (DEBUG_BUILD) PrintEventBasic(event);
-
-    BOOL isCritical = IsCriticalEvent(event);
+    ERROR_CODE ret;
     TELEMETRY_QUEUE* queue = NULL;
+    BOOL isCritical = IsCriticalEvent(event);
     if (isCritical) queue = &g_CriticalQueue; else queue = &g_StandardQueue;
-    ERROR_CODE result = EnqueuePacket(queue, packet, packetSize); 
-    if (result != SUCCESS) {
-        LogError("Failed to enqueue packet", result);
-        if (isCritical) SendPacketDirectly(hEtw, packet, packetSize);
+
+    // memory of event may be reused/released
+    PEVENT_RECORD evt = CopyEvent(event);
+    while ((ret = SpmcEnqueueItem(queue, evt)) != SUCCESS) {
+        if (ret == ERROR_INVALID_QUEUE) { // should never happen
+            LogError("[FATAL]", "ERROR_INVALID_QUEUE !!\n");
+
+            size_t queueCap = STD_EVT_QUEUE_SIZE;
+            if (isCritical) queueCap = CRIT_EVT_QUEUE_SIZE;
+            RepairSpmcQueue(queue, queueCap);
+        }
+        SwitchToThread();
     }
 }
 
