@@ -5,6 +5,18 @@
 HANDLE hCmd = INVALID_HANDLE_VALUE;
 HANDLE hEtw = INVALID_HANDLE_VALUE;
 
+int SendTelemetryPacket(HANDLE hPipe, BYTE* packet, size_t packetSize, int retries) {
+    for (int i = 0; i < retries; i++) {
+        DWORD bytesWritten;
+        BOOL success = WriteFile(hPipe, packet, size, &bytesWritten, NULL);
+        if (success && bytesWritten == size) {
+            queue->tail++;
+            return SUCCESS;
+        }
+    }
+    return ERROR_FAILED_WRITE;
+}
+
 void ShutdownWaiter() {
     while(1) {
         ETW_CMD packet;
