@@ -8,6 +8,9 @@
 #include <ntdef.h>
 #include <winbase.h>
 
+extern char* LOG_FILE_PATH;
+extern FILE* LOG_FILE;
+
 typedef struct {
     LPCSTR funcName;
     LPCSTR moduleName;
@@ -15,6 +18,8 @@ typedef struct {
     FARPROC originalFunc;
     FARPROC handler;
     unsigned char funcHash[EVP_MAX_MD_SIZE];
+    LPVOID trampoline;
+    DWORD indexInMod; // determines trampoline offset
 } HookEntry;
 
 typedef struct {

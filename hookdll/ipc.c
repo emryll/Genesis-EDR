@@ -18,8 +18,7 @@ void WaiterThread() {
         if (commandPacket.pid == myPid || commandPacket.pid == 0) {
             if (strncmp(commandPacket.command, "exit", 4) == 0) {
                 printf("[i] Received exit command, exiting...\n");
-                //TODO: uninstall hooks
-                UninstallFunctionHooks();
+                UninstallHooks();
                 CloseHandle(hCommands);
                 CloseHandle(hHeartbeat);
                 CloseHandle(hTelemetry);
