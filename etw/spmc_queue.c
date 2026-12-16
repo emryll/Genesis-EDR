@@ -18,7 +18,6 @@ int InitSpmcEventQueue(SPMC_EVENT_QUEUE* q, const size_t size) {
     for (size_t i = 0; i < size; i++) q->slotFree[i] = 1;
 
     q->queue = (EVT_QUEUE_ENTRY*)malloc(size * sizeof(EVT_QUEUE_ENTRY*));
-    q->event = CreateEventA(NULL, TRUE, FALSE, NULL);
 }
 
 void DestroySpmcEventQueue(SPMC_EVENT_QUEUE* q) {
@@ -32,18 +31,65 @@ void DestroySpmcEventQueue(SPMC_EVENT_QUEUE* q) {
         free(q->slotFree);
         q->slotFree = NULL;
     }
-    if (q->event != NULL) {
-        CloseHandle(q->event);
-        q->event = NULL;
-    }
+}
+
+BOOL SpmcQueueIsEmpty(SPMC_EVENT_QUEUE* queue) {
+    return queue->head == queue->tail;
 }
 
 int SpmcEnqueueEvent(SPMC_EVENT_QUEUE* q, PEVENT_RECORD event) {
-    //TODO
+    //* validate queue state
+    if (queue == NULL || queue->queue == NULL || queue->slotFree == NULL) {
+        return ERROR_INVALID_QUEUE;
+    }
+
+    ULONG64 head = queue->head;
+    ULONG64 index = head % queue->capacity;
+
+    // previous lap's consumer not finished (or queue full)
+    if (InterlockedCompareExchange(&queue->slotFree[index], 0, 0) == 0) {
+        return ERROR_FULL_QUEUE;
+    }
+
+    //* mark slot in use
+    InterlockedExchange(&queue->slotFree[index], 0);
+    InsertQueueItem(queue, item, index);
+    //* tell consumers item is ready
+    InterlockedExchange64((volatile LONG64*)&queue->head, head + 1);
+    if (InterlockedCompareExchange(&queue->sleepers, 0, 0) > 0) {
+        WakeByAddressSingle((PVOID)&queue->head);
+    }
+
+    return SUCCESS;
 }
 
 int SpmcDequeueEvent(SPMC_EVENT_QUEUE* q, int retries) {
-    //TODO
+    //* validate queue state
+    if (queue == NULL || queue->queue == NULL || queue->slotFree == NULL) {
+        return ERROR_INVALID_QUEUE;
+    }
+
+    ULONG64 tail, head;
+    for (;;) {
+        // read tail BEFORE head!
+        tail = InterlockedCompareExchange64((volatile LONG64*)&queue->tail, 0, 0);
+        head = InterlockedCompareExchange64((volatile LONG64*)&queue->head, 0, 0);
+        if (tail == head) return ERROR_EMPTY_QUEUE;
+
+        //* try to claim slot; if another consumer got it, retry
+        if (InterlockedCompareExchange64((volatile LONG64*)&queue->tail,
+                tail + 1, tail) == (LONG64)tail) break;
+    }
+
+
+    //* get next packet (now owned by this consumer)
+    ULONG64 index = tail % queue->capacity;    
+    ProcessQueueItem(queue, index, tail);
+    
+    //* release slot for use by producer
+    InterlockedExchange(&queue->slotFree[index], 1);
+
+    return SUCCESS;
 }
 
 // Called by consumer to process a work item
@@ -63,22 +109,5 @@ int ProcessEventItem(PEVENT_RECORD event, int retries) {
 }
 
 void SpmcQueueWorker(HANDLE hPipe) {
-    HANDLE events[2] = {g_StdEvtQueue.event, g_CritEvtQueue.event};
-    while(1) {
-        WaitForMultipleObjects(2, events, FALSE, INFINITE);
-        ResetEvent(g_CritEvtQueue.event);
-        while(!SpmcQueueIsEmpty(g_CritEvtQueue)) {
-            int result = SpmcDequeueEvent(g_CritEvtQueue);
-            if (result != SUCCESS) {
-                //TODO: log error
-            }
-        }
-        ResetEvent(g_StdEvtQueue.event);
-        while(!SpmcQueueIsEmpty(g_StdEvtQueue)) {
-            int result = SpmcDequeueEvent(g_StdEvtQueue);
-            if (result != SUCCESS) {
-                //TODO: log error
-            }
-        }
-    }
+    //TODO see claude
 }
