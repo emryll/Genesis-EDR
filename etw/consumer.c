@@ -194,3 +194,51 @@ BYTE* BuildEventParameter(PEVENT_RECORD event, ULONG index, PTRACE_EVENT_INFO in
 	free(name);
 	return parameter;
 }
+
+
+// Caller must free the returned buffers with FreeEvent
+PEVENT_RECORD CopyEvent(PEVENT_RECORD src) {
+    PEVENT_RECORD dst = (PEVENT_RECORD)malloc(sizeof(EVENT_RECORD));
+    if (dst == NULL) return NULL;
+
+    memcpy(dst, src, sizeof(EVENT_RECORD));
+    dst->ExtendedDataCount = 0;
+    dst->ExtendedData = NULL;
+    dst->UserData = NULL;
+    
+    if (src->UserDataLength > 0) {
+        dst->UserData = malloc(src->UserDataLength);
+        if (dst->UserData == NULL) {
+            //TODO log error
+            free(dst);
+            return NULL;
+        }
+
+        memcpy(dst->UserData, src->UserData, src->UserDataLength);
+    }
+
+    // ExtendedData is an array
+    if (src->ExtendedDataCount > 0) {
+        dst->ExtendedData = calloc(src->ExtendedDataCount, sizeof(EVENT_HEADER_EXTENDED_DATA_ITEM));
+        if (dst->ExtendedData == NULL) {
+            return dst;
+        }
+
+        dst->ExtendedDataCount = src->ExtendedDataCount;
+        for (USHORT i = 0; i < src->ExtendedDataCount; i++) {
+            // first copy the static header portion
+            EVENT_HEADER_EXTENDED_DATA_ITEM* s = &src->ExtendedData[i];
+            EVENT_HEADER_EXTENDED_DATA_ITEM* d = &dst->ExtendedData[i];
+            *d = *s;
+            // allocate the actual data buffer
+            d->DataPtr = (ULONG_PTR)malloc(s->DataSize);
+            if (d->DataPtr == 0) {
+                d->DataSize = 0;
+                continue;
+            }
+            memcpy((void*)(ULONG_PTR)d->DataPtr, (void*)(ULONG_PTR)s->DataPtr, s->DataSize);
+        }
+    }
+
+    return dst;
+}
