@@ -48,6 +48,7 @@ typedef struct {
 extern TELEMETRY_QUEUE g_CriticalQueue;
 extern TELEMETRY_QUEUE g_StandardQueue;
 
+/*
 typedef enum {
     SUCCESS,
     ERROR_INVALID_QUEUE,
@@ -56,6 +57,7 @@ typedef enum {
     ERROR_FAILED_WRITE,
     ERROR_REALLOC,
 } ERROR_CODE;
+*/
 
 typedef enum {
     TM_TYPE_ETW_GENERIC,
@@ -224,15 +226,6 @@ typedef enum {
   TDH_INTYPE_WBEMSID
 } TDH_INTYPE;
 
-ERROR_CODE InitQueue(TELEMETRY_QUEUE*, const size_t);
-void DestroyQueue(TELEMETRY_QUEUE*);
-BOOL QueueIsEmpty(TELEMETRY_QUEUE*);
-BOOL QueueIsFull(TELEMETRY_QUEUE*);
-ERROR_CODE EnqueuePacket(TELEMETRY_QUEUE*, BYTE*, size_t);
-ERROR_CODE DequeuePacket(TELEMETRY_QUEUE*, HANDLE, int);
-void QueueWorker(HANDLE);
-
-
 
 BOOL ReadFull(HANDLE, void*, DWORD);
 BOOL InitializeComms();
@@ -247,12 +240,13 @@ time_t FiletimeToUnixMillis(FILETIME);
 void DumpPacket(BYTE*, size_t);
 void PrintEventBasic(PEVENT_RECORD);
 
-void LogError(const char*, ERROR_CODE);
-const char* GetError(ERROR_CODE);
+//void LogError(const char*, ERROR_CODE);
+//const char* GetError(ERROR_CODE);
 
 VOID WINAPI EventCallback(PEVENT_RECORD);
 BYTE* CreateEtwEventPacket(PEVENT_RECORD, size_t*);
 BYTE* BuildEventParameter(PEVENT_RECORD, ULONG, PTRACE_EVENT_INFO, size_t*);
+PEVENT_RECORD CopyEvent(PEVENT_RECORD);
 
 BYTE* BuildArrayParameter(size_t*, DWORD, const char*, void*, size_t);
 BYTE* BuildParameter(size_t*, DWORD, const char*, ...);
@@ -262,6 +256,8 @@ BYTE* GetUint32Array(DWORD*, size_t, size_t*);
 BYTE* GetUint64Array(UINT64*, size_t, size_t*);
 BYTE* GetBooleanArray(BOOL*, size_t, size_t*);
 
+
+int SendTelemetryPacket(HANDLE, BYTE*, size_t, int);
 BYTE* CreateParameterHeader(const char*, DWORD, DWORD, size_t*);
 BYTE* CreateFileEventPacket(PEVENT_RECORD, size_t*);
 BYTE* CreateRegistryEventPacket(PEVENT_RECORD, size_t*);
