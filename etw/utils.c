@@ -204,27 +204,58 @@ BOOL IsCriticalEvent(PEVENT_RECORD event) {
     return TRUE;
 }
 
-void LogError(const char* msg, ERROR_CODE err) {
-    printf("[ERROR] %s: %s\n", msg, GetError(err));
-    //TODO: log to disk
+void InitLogger() {
+
 }
 
-const char* GetError(ERROR_CODE err) {
+void LogError(char* tag, char* msg, int err) {
+    if (LOG_FILE == NULL) InitLogger();
+    
+    va_list args;
+    va_start(args, msg);
+
+    va_list args_copy;
+    va_start(args_copy, msg);
+
+    SYSTEMTIME st;
+    GetSystemTime(&st);
+    if (LOG_FILE != NULL) {
+        fprintf(LOG_FILE, "[%d-%d-%d %d:%d:%d.%d] [+%dmin]\n\t",
+            st.wDay, st.wMonth, st.wYear, st.wHour,
+            st.wMinute, st.wSecond, st.wMilliseconds);
+        if (tag != NULL) fprintf(LOG_FILE, "%s", tag);
+        vfprintf(LOG_FILE, msg, args);
+    }
+    if (VERBOSE_LOG) {
+        fprintf(stderr, "[%d-%d-%d %d:%d:%d.%d] [+%dmin]\n\t",
+            st.wDay, st.wMonth, st.wYear, st.wHour,
+            st.wMinute, st.wSecond, st.wMilliseconds);
+        if (tag != NULL) fprintf(stderr, "%s", tag);
+        vfprintf(stderr, msg, args);
+    }
+
+    va_end(args);
+    va_end(args_copy);
+}
+
+char* GetError(int err) {
     switch (err) {
         case SUCCESS:
-            return "Success!";
+            return "SUCCESS";
         case ERROR_INVALID_QUEUE:
-            return "invalid queue";
+            return "ERROR_INVALID_QUEUE";
         case ERROR_FULL_QUEUE:
-            return "full queue";
+            return "ERROR_FULL_QUEUE";
         case ERROR_EMPTY_QUEUE:
-            return "empty queue";
+            return "ERROR_EMPTY_QUEUE";
         case ERROR_FAILED_WRITE:
-            return "failed write";
-        case ERROR_REALLOC:
-            return "failed to realloc";
+            return "ERROR_FAILED_WRITE";
+        case ERROR_FAILED_ALLOC:
+            return "ERROR_FAILED_ALLOC";
+        case ERROR_FAILED_REALLOC:
+            return "ERROR_FAILED_REALLOC";
     }
-    return "(unknown)";
+    return "unknown error code";
 }
 
 // this function needs to be validated
