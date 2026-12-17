@@ -4,6 +4,7 @@
 #include <evntrace.h>
 #include <stdio.h>
 #include "etw.h"
+#include "queue.h"
 
 //?==================================================================================+
 //?  This is the ETW consumer for the agent. This runs in a seperate process,        |
@@ -63,7 +64,7 @@ void EnableProviders() {
         fileKeywords |= KERNEL_FILE_KEYWORD_READ;
     }*/
 
-    status = EnableTraceEx2(SessionHandle, &FileProviderGuid,
+    ULONG status = EnableTraceEx2(SessionHandle, &FileProviderGuid,
         EVENT_CONTROL_CODE_ENABLE_PROVIDER, TRACE_LEVEL_INFORMATION, fileKeywords, 0, 0, NULL);
     if (status != ERROR_SUCCESS) {
         printf("WARNING: Failed to enable File provider (error %lu)\n", status);
@@ -130,6 +131,8 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    InitEventQueues();
+
     HANDLE hToken;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &hToken)) {
         printf("failed to open process token, error code: %d\n", GetLastError());
@@ -171,7 +174,6 @@ int main(int argc, char** argv) {
     SessionProperties->LogFileMode = EVENT_TRACE_REAL_TIME_MODE;
     SessionProperties->LoggerNameOffset = sizeof(EVENT_TRACE_PROPERTIES);
     
-    EnableProviders();
 
     EVENT_TRACE_LOGFILE traceFile = {0};
     traceFile.LoggerName = SESSION_NAME;
@@ -188,13 +190,6 @@ int main(int argc, char** argv) {
     // stop any existing session of same name
     ControlTrace(0, SESSION_NAME, SessionProperties, EVENT_TRACE_CONTROL_STOP);
 
-    if (InitQueue(&g_CriticalQueue, CRITICAL_QUEUE_SIZE) != SUCCESS) {
-        printf("[dbg] failed to init queue\n");
-    }
-    if (InitQueue(&g_StandardQueue, STANDARD_QUEUE_SIZE) != SUCCESS) {
-        printf("[dbg] failed to init queue\n");
-    }
-
     // start trace session
     ULONG status = StartTrace(&SessionHandle, SESSION_NAME, SessionProperties);
     if (status != ERROR_SUCCESS) {
@@ -202,6 +197,8 @@ int main(int argc, char** argv) {
         free(SessionProperties);
         return 1;
     }
+    
+    EnableProviders();
 
     // Process events (blocks until stopped)
     status = ProcessTrace(&traceHandle, 1, NULL, NULL);
