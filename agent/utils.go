@@ -1,7 +1,8 @@
 package main
 
 //#include <windows.h>
-//#include "memscan.h"
+//#include "mem_utils.h"
+//#include "utils.h"
 import "C"
 
 import (
@@ -117,50 +118,6 @@ func binarySearchExpired[H History[T], T any](history []H, threshold int64) int 
 		}
 	}
 	return right + 1
-}
-
-// ? In C, an union's memory footprint will be the size of the largest member, also, compilers
-// ? will usually add padding to reach address divisible by 8(?). For example 4B after DWORD(32bits)
-// Translate the telemetry C struct with unions to a golang struct, which std go methods fail to do
-func ParseApiTelemetryPacket(rawData []byte, timestamp int64) ApiCallData {
-	var apiCall ApiCallData
-	apiCall.TimeStamp = timestamp
-	apiCall.ThreadId = binary.LittleEndian.Uint32(rawData[0:4])
-	apiCall.DllName = ReadAnsiStringValue(rawData[4 : 4+60])
-	apiCall.FuncName = ReadAnsiStringValue(rawData[64 : 64+60])
-	apiCall.ArgCount = binary.LittleEndian.Uint32(rawData[64+60 : 64+60+4])
-	argCount := 0
-	if apiCall.ArgCount > 0 && apiCall.ArgCount <= MAX_API_ARGS {
-		argCount = int(apiCall.ArgCount)
-	} else {
-		argCount = MAX_API_ARGS
-	}
-
-	// manual analysis of telemetry packet showed a 4 byte padding before first arg (align with 8)
-	counter := 64 + 60 + 4
-ArgLoop:
-	for i := 0; i < argCount; i++ {
-		// get the arg type which is first part of arg struct
-		apiCall.Args = append(apiCall.Args, ApiArg{Type: int(binary.LittleEndian.Uint32(rawData[counter : counter+8]))})
-		counter += 8 // 4 byte padding after 4 byte enum (API_ARGTYPE)
-		switch apiCall.Args[i].Type {
-		//? using copy because of [520]byte vs []byte type mismatch
-		case API_ARG_TYPE_EMPTY:
-			break ArgLoop
-		case API_ARG_TYPE_DWORD:
-			copy(apiCall.Args[i].RawData[:], rawData[counter:counter+4])
-		case API_ARG_TYPE_ASTRING:
-			copy(apiCall.Args[i].RawData[:], rawData[counter:counter+260])
-		case API_ARG_TYPE_WSTRING:
-			copy(apiCall.Args[i].RawData[:], rawData[counter:counter+520])
-		case API_ARG_TYPE_BOOL:
-			copy(apiCall.Args[i].RawData[:], rawData[counter:counter+4]) // BOOL is uint32
-		case API_ARG_TYPE_PTR:
-			copy(apiCall.Args[i].RawData[:], rawData[counter:counter+8])
-		}
-		counter += 520 // largest union member is wchar_t[260] which is 520 bytes
-	}
-	return apiCall
 }
 
 // interpret raw c ansi string as a go string
@@ -322,25 +279,6 @@ func (p *Process) PushToApiCallHistory(api ApiCallData) {
 	} else {
 		p.APICalls[api.FuncName] = api
 	}
-}
-
-// ! this is kind of useless because you still need to type assert so you need A SECOND SWITCH
-// ?^ you could maybe do it with a generic T method but I kept getting syntax error trying it
-// generic function to interpret c arg from raw bytes.
-func (arg ApiArg) Read() any {
-	switch arg.Type {
-	case API_ARG_TYPE_DWORD:
-		return ReadDWORDValue(arg.RawData[:])
-	case API_ARG_TYPE_ASTRING:
-		return ReadAnsiStringValue(arg.RawData[:])
-	case API_ARG_TYPE_WSTRING:
-		return ReadWideStringValue(arg.RawData[:])
-	case API_ARG_TYPE_BOOL:
-		return ReadBoolValue(arg.RawData[:])
-	case API_ARG_TYPE_PTR:
-		return ReadPointerValue(arg.RawData[:])
-	}
-	return nil
 }
 
 func SortMagic() {
@@ -900,33 +838,6 @@ func SnakeCaseToPascalCase(str string) string {
 		parts[i] = string(runes)
 	}
 	return strings.Join(parts, "")
-}
-
-// Returns string interpretation of all contained flags,
-// or if it couldn't find corresponding enums, it returns raw value
-func InterpretBitmaskValue(mask Bitmask, domain uint8) any {
-	var flags []string
-	for enum, entry := range enums {
-		if (entry.Domain == DOMAIN_GENERIC_ANY || entry.Domain == domain) && mask&entry.Value != 0 {
-			flags = append(flags, enum)
-		}
-	}
-	if len(flags) == 0 {
-		return mask
-	}
-
-	var result string
-	for i := 0; i < len(flags); i++ {
-		result += flags[i]
-		if i+1 < len(flags) {
-			result += " | "
-		}
-	}
-	return result
-}
-
-func (b Bitmask) HasFlags(flags Bitmask) bool {
-	return (b & flags) == flags
 }
 
 func getProcessToken(pid uint32) (windows.Token, error) {
