@@ -150,3 +150,38 @@ int ProcessEventItem(PEVENT_RECORD event, int retries) {
 
     return ret;
 }
+
+void SpmcQueueWorker() {
+    int retries = 10; //TODO: make this a constant in header
+    for (;;) {
+        // try to get a work item
+        int ret = SpmcDequeueEvent(&g_CritEvtQueue, retries);
+        if (ret != SUCCESS) ret = SpmcDequeueEvent(&g_StdEvtQueue, retries);
+        if (ret == SUCCESS) continue;
+
+        // spin briefly to see if work arrives
+        for (int i = 0; i < 200 && BothQueuesEmpty(); i++) YieldProcessor();
+        if (!BothQueuesEmpty()) continue;
+
+        // queues are empty, check for stop signal
+        if (InterlockedCompareExchange(&g_StopEvtQueue, 0, 0)) {
+            if (BothQueuesEmpty()) return;
+            continue;
+        }
+
+        // announce sleeping state
+        InterlockedIncrement(&g_Wake.sleepers);
+        LONG snap = InterlockedCompareExchange(&g_Wake.seq, 0, 0);
+
+        // sleep only if still no work
+        if (BothQueuesEmpty()) {
+            WaitOnAddress(&g_Wake.seq, &snap, sizeof(snap), 100);
+        }
+        InterlockedDecrement(&g_Wake.sleepers);
+    }
+}
+
+void RepairSpmcQueue(SPMC_EVENT_QUEUE* q, const size_t cap) {
+    //TODO free allocs and rebuild
+    return;
+}
