@@ -181,7 +181,16 @@ void SpmcQueueWorker() {
     }
 }
 
-void RepairSpmcQueue(SPMC_EVENT_QUEUE* q, const size_t cap) {
-    //TODO free allocs and rebuild
+void RepairSpmcQueue(SPMC_EVENT_QUEUE* q, WAKE_STATE* w, const size_t cap) {
+    if (q == NULL) {
+        // special case to avoid null dereference
+        InitSpmcEventQueue(q, w, cap);
+        return;
+    }
+
+    if (q->queue != NULL) free(q->queue);
+    if (q->slotFree != NULL) free(q->slotFree);
+
+    InitSpmcEventQueue(q, w, cap);
     return;
 }
