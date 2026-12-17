@@ -257,3 +257,13 @@ uint8_t GetInternalProviderId(PEVENT_RECORD event) {
     }
     return TM_TYPE_ETW_GENERIC;
 }
+
+// dataSize is the size of all data coming after the telemetry header
+TELEMETRY_HEADER GetTelemetryHeader(DWORD type, DWORD pid, size_t dataSize, time_t timeStamp) {
+    TELEMETRY_HEADER header;
+    header.pid = pid;
+    header.type = type;
+    header.dataSize = dataSize;
+    header.timeStamp = timeStamp;
+    return header;
+}
