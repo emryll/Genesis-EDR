@@ -205,7 +205,32 @@ BOOL IsCriticalEvent(PEVENT_RECORD event) {
 }
 
 void InitLogger() {
+    char envBuf[1024];
+    DWORD len = GetEnvironmentVariable("APPDATA", envBuf, 1024);
+    if (len == 0) {
+        fprintf(stderr, "[WARNING] Failed to get environment variable \"APPDATA\" (error code %d)",
+            GetLastError());
+        return;
+    }
 
+    size_t bufSize = len + strlen(LOG_FILE_REL_PATH) + 1;
+    char* logPath = (char*)malloc(bufSize);
+    if (logPath == NULL) return;
+    
+    memcpy(logPath, envBuf, len);
+    size_t relPathOffset = len;
+    if (envBuf[len-1] != "\\") {
+        logPath[len] = "\\";
+        relPathOffset++;
+    }
+    memcpy(buf + relPathOffset,
+        LOG_FILE_REL_PATH, strlen(LOG_FILE_REL_PATH));
+
+    LOG_FILE = fopen(buf, "w");
+    if (LOG_FILE == NULL) {
+        fprintf(stderr, "[WARNING] Failed to open log file!\n");
+        free(logPath);
+    }
 }
 
 void LogError(char* tag, char* msg, int err) {
