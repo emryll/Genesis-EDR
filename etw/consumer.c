@@ -6,6 +6,7 @@
 #include <tdh.h>
 #include <winnt.h>
 #include "etw.h"
+#include "queue.h"
 
 //?===============================================================================+
 //?  This file implements functionality for consuming ETW events in real-time.    |
@@ -33,16 +34,17 @@ VOID WINAPI EventCallback(PEVENT_RECORD event) {
         return;
     }
 
-    ERROR_CODE ret;
-    TELEMETRY_QUEUE* queue = NULL;
+    int ret;
+    SPMC_EVENT_QUEUE* queue = NULL;
     BOOL isCritical = IsCriticalEvent(event);
-    if (isCritical) queue = &g_CriticalQueue; else queue = &g_StandardQueue;
+    if (isCritical) queue = &g_CritEvtQueue; else queue = &g_StdEvtQueue;
 
     // memory of event may be reused/released
     PEVENT_RECORD evt = CopyEvent(event);
-    while ((ret = SpmcEnqueueItem(queue, evt)) != SUCCESS) {
+    while ((ret = SpmcEnqueueEvent(queue, evt)) != SUCCESS) {
         if (ret == ERROR_INVALID_QUEUE) { // should never happen
-            LogError("[FATAL]", "ERROR_INVALID_QUEUE !!\n");
+            //LogError("[FATAL]", "ERROR_INVALID_QUEUE !!\n");
+            printf("[FATAL] ERROR_INVALID_QUEUE !!\n");
 
             size_t queueCap = STD_EVT_QUEUE_SIZE;
             if (isCritical) queueCap = CRIT_EVT_QUEUE_SIZE;
@@ -92,7 +94,8 @@ BYTE* CreateEtwEventPacket(PEVENT_RECORD event, size_t* outSize) {
                     char msg[100];
                     sprintf(msg, "Failed to realloc params buffer on event %d (size %dB)\n",
                         event->EventHeader.EventDescriptor.Id, paramsBufCapacity);
-                    LogError(msg, ERROR_REALLOC);
+                    //LogError(msg, ERROR_REALLOC);
+                    printf(msg);
                     break;
                 }
                 paramsBuf = buf;
@@ -219,7 +222,8 @@ PEVENT_RECORD CopyEvent(PEVENT_RECORD src) {
 
     // ExtendedData is an array
     if (src->ExtendedDataCount > 0) {
-        dst->ExtendedData = calloc(src->ExtendedDataCount, sizeof(EVENT_HEADER_EXTENDED_DATA_ITEM));
+        dst->ExtendedData = (PEVENT_HEADER_EXTENDED_DATA_ITEM)calloc(
+            src->ExtendedDataCount, sizeof(EVENT_HEADER_EXTENDED_DATA_ITEM));
         if (dst->ExtendedData == NULL) {
             return dst;
         }
